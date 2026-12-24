@@ -90,7 +90,7 @@ The server registers 5 reusable prompts that guide agents through end-to-end dia
 - **`edit_existing_diagram`**: Guides non-destructive updates to active or saved diagrams while preserving existing layout and hierarchy.
 - **`verify_and_export_diagram`**: Guides the final 5-step quality gate: diagnose layout, auto-repair, visual PNG preview, human editability check, and dual export.
 
-> **:** > MCP Prompts and Resources provide standardized, discoverable instructions. However, automatic background skill activation depends on your specific MCP client's capabilities. If your client does not auto-load resources into agent context, use the CLI Installer below.
+> **Note:** MCP Prompts and Resources provide standardized, discoverable instructions. However, automatic background skill activation depends on your specific MCP client's capabilities. If your client does not auto-load resources into agent context, use the CLI Installer below.
 
 ---
 
@@ -170,7 +170,3 @@ The installer includes strict safety guards to protect user modifications:
   ```bash
   excalimcp install-skills --list
   ```
-
----
-
----

@@ -39,34 +39,22 @@ The server strictly restricts filesystem write access to prevent directory trave
 
 ---
 
-## Live Canvas Server Security
+## Network Server Security
 
-When the optional browser canvas server is started (`live_server(action="start")`), additional network security controls are enforced:
-
-### 1. Token Authentication (`EXCALIDRAW_LIVE_TOKEN`)
-Set `EXCALIDRAW_LIVE_TOKEN` to require a shared secret for all live canvas operations:
-- **Browser UI (`GET /`)**: The web UI automatically injects the secret into its WebSocket connection (`/ws?token=<token>`).
-- **REST API (`POST /api/scene`)**: Mutating requests require the token via:
-  - Header: `Authorization: Bearer <token>`
-  - Header: `x-auth-token: <token>`
-  - Query parameter: `?token=<token>`
-  - Unauthenticated mutations return HTTP `401 Unauthorized`.
-- **WebSocket Synchronization (`/ws`)**: WebSockets require the token via query parameter or header. Unauthorized attempts are closed with code `1008` (Policy Violation).
-
-### 2. Streamable HTTP Protection & Session Isolation
+### 1. Streamable HTTP Protection & Session Isolation
 When running with `--transport streamable-http`:
 - **Host & Origin Guard**: Requests are validated by FastMCP's `HostOriginGuardMiddleware` (`host_origin_protection=True` on loopback by default; configurable via `EXCALIDRAW_HTTP_ALLOWED_HOSTS` and `EXCALIDRAW_HTTP_ALLOWED_ORIGINS`), rejecting spoofed `Host` headers (`421`) and unauthorized `Origin` headers (`403`).
 - **Optional Bearer Auth (`EXCALIDRAW_HTTP_TOKEN`)**: Set `EXCALIDRAW_HTTP_TOKEN` to require `Authorization: Bearer <token>` or `X-Auth-Token: <token>` on `/mcp` requests (`/health` stays accessible for container probes).
 - **Per-Session Canvas Isolation**: Concurrent Streamable HTTP clients are isolated in memory by their `Mcp-Session-Id` header so separate clients cannot clobber each other's active scene.
 
-### 3. Live Canvas Server Security
+### 2. Live Canvas Server Security
 
 When the optional browser canvas server is started (`live_server(action="start")`, `EXCALIDRAW_TOOLSET=full`), additional network security controls are enforced:
 
 #### Token Authentication (`EXCALIDRAW_LIVE_TOKEN`)
-Set `EXCALIDRAW_LIVE_TOKEN` to require a shared secret for all live canvas operations (`/api/scene`, `/api/screenshot`, and `/ws`):
+Set `EXCALIDRAW_LIVE_TOKEN` to require a shared secret for all live canvas operations (`/api/scene`, `/api/screenshot`, and `/ws`). The HTML page served at `GET /` never injects `EXCALIDRAW_LIVE_TOKEN` into client JavaScript.
 - **REST API (`GET`/`POST /api/scene`, `GET /api/screenshot`)**: Require token via `Authorization: Bearer <token>`, `X-Auth-Token: <token>`, or `?token=<token>`. Unauthenticated requests return HTTP `401 Unauthorized`.
-- **WebSocket Synchronization (`/ws`)**: Requires valid token via header or `?token=`; unauthorized attempts close with code `1008`. WebSocket `update` frames enforce `expected_revision` optimistic concurrency when supplied.
+- **WebSocket Synchronization (`/ws`)**: Requires valid token via `?token=<token>` or `X-Auth-Token: <token>`; unauthorized attempts close with code `1008` (Policy Violation). WebSocket `update` frames enforce `expected_revision` optimistic concurrency when supplied.
 
 #### Origin Validation
 All sensitive live-server endpoints (`GET`/`POST /api/scene`, `GET /api/screenshot`, and `/ws`) validate any present `Origin` header:

@@ -24,12 +24,12 @@ The default `core` toolset contains all capabilities required to construct, conn
 | `update_element` | **CORE** | Mutating | `element_id: str`<br>`x: float = None, y: float = None`<br>`width: float = None, height: float = None`<br>`label: str = None` + styles + `frame_id: str = None` | Unified element mutation: updates spatial coordinates, dimensions, bound text label, visual styling, corner roundness, or frame assignment. |
 | `delete` | **CORE** | Destructive | `element_id: str` | Deletes an element and its bound label; cleans up connector bindings; rejects locked elements. |
 | `clear` | **CORE** | Destructive | None | Atomically wipes the entire active canvas and element state. |
-| `batch_mutate` | **CORE** | Mutating | `operations: list[dict]` | Atomically executes multiple shape, connector, movement, style, lock, group, duplicate, or code block operations in a single revision step with dynamic `$ref` client ID resolution. |
+| `batch_mutate` | **CORE** | Mutating, Destructive | `operations: list[dict]` | Atomically executes multiple shape, connector, movement, style, lock, group, duplicate, or code block operations in a single revision step with dynamic `client_id` / `'client:<id>'` resolution. |
 | `inspect_scene` | **CORE** | Read-Only | `mode: "summary" \| "describe" \| "elements" \| "element" \| "find" \| "viewport" \| "live_server" \| "resource"`<br>Mode-specific parameters (`element_id`, `query`, `detailed`, `limit`, `offset`, etc.) | Unified query interface for scene summaries, AI-readable topological descriptions, element properties, paginated listings, and search filters. |
 | `auto_fix_layout` | **CORE** | Mutating, Idempotent | `dry_run: bool = False`<br>`repair_scope: "all" \| "overlaps" \| "connectors" \| "containment" \| "text" \| "spacing" = "all"`<br>`aggressiveness: "gentle" \| "balanced" \| "aggressive" = "balanced"`<br>`min_gap: float = 30.0`<br>`verbose: bool = False`<br>`name: str = None` | Five-phase topological layout diagnostic and repair engine with automatic regression rollback. Slim summary returned by default. |
-| `undo` | **CORE** | Mutating | None | Reverts the canvas to the state immediately preceding the latest mutation using the in-memory undo stack. |
+| `undo` | **CORE** | Mutating, Destructive | None | Reverts the canvas to the state immediately preceding the latest mutation using the in-memory undo stack. |
 | `preview` | **CORE** | Read-Only | `scale: float = 1.0`<br>`padding: int = 40`<br>`background: bool = True`<br>`max_dimension: int = 1568`<br>`format: "png" \| "jpeg" = "png"` | Renders an inline image preview directly into LLM turns. Caps maximum dimension maintaining aspect ratio (default 1568px) and supports PNG or JPEG output. |
-| `scene_storage` | **CORE** | Destructive | `action: "save" \| "load" \| "list" \| "export" \| "import" \| "share_url"`<br>`name: str = None, overwrite: bool = False`<br>`data: str = None, mode: "replace" \| "merge" = "replace"`<br>`format: "excalidraw" \| "obsidian" = "excalidraw", directory: str = None` | Consolidated scene persistence: atomically saves, loads, lists, exports, or imports native `.excalidraw` JSON and Obsidian Excalidraw plugin `.excalidraw.md` documents, or generates an encrypted shareable link. |
+| `scene_storage` | **CORE** | Destructive, Open-World | `action: "save" \| "load" \| "list" \| "export" \| "import" \| "share_url"`<br>`name: str = None, overwrite: bool = False`<br>`data: str = None, mode: "replace" \| "merge" = "replace"`<br>`format: "excalidraw" \| "obsidian" = "excalidraw", directory: str = None` | Consolidated scene persistence: atomically saves, loads, lists, exports, or imports native `.excalidraw` JSON and Obsidian Excalidraw plugin `.excalidraw.md` documents, or generates an encrypted shareable link. |
 | `export_diagram` | **CORE** | Idempotent | `name: str, format: "png" \| "svg" = "png"`<br>`directory: str = None, scale: float = 1.0`<br>`padding: int = 40, background: bool = True, overwrite: bool = False` | Headless renderer exporting the active scene to a standalone PNG raster or SVG vector file on disk. |
 
 ---
@@ -170,7 +170,7 @@ result = batch_mutate(operations=[
         "min_gap": 30.0
     }
 ])
-# Returns: {"status": "applied", "operations_executed": 6, "results": [...], "revision": 2}
+# Returns: {"status": "batch executed", "operations_executed": 6, "results": [...], "ref_map": {...}, "revision": 2}
 ```
 
 ### `inspect_scene`

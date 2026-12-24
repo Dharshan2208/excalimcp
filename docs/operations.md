@@ -132,15 +132,15 @@ The `live_server` tool (available in `EXCALIDRAW_TOOLSET=full`) launches an in-p
 
 1. **Start Server**: `live_server(action="start", host="127.0.0.1", port=8080)`
 2. **WebSocket Synchronization**: Connects to `ws://127.0.0.1:8080/ws` for real-time bidirectional scene delta streaming.
-3. **Authentication**: If `EXCALIDRAW_LIVE_TOKEN` is set, connections require `?token=<token>` or `Authorization: Bearer <token>`.
+3. **Authentication**: If `EXCALIDRAW_LIVE_TOKEN` is set, HTTP routes (`/api/scene`, `/api/screenshot`) require `?token=<token>`, `X-Auth-Token: <token>`, or `Authorization: Bearer <token>`, and `/ws` requires `?token=<token>` or `X-Auth-Token: <token>`.
 4. **Stop Server**: `live_server(action="stop")` gracefully closes open WebSockets and terminates the server loop.
 
 ---
 
 ## Troubleshooting Guide
 
-### 1. Tool Not Found: `generate_diagram`, `scene_storage`, or `live_server`
-- **Cause**: The server defaults to `EXCALIDRAW_TOOLSET=core` (12 tools) to conserve token context.
+### 1. Tool Not Found: `generate_diagram`, `manage_element_state`, `set_viewport`, or `live_server`
+- **Cause**: The server defaults to `EXCALIDRAW_TOOLSET=core` (14 tools), which omits the 4 `full`-only tools.
 - **Fix**: Set environment variable `EXCALIDRAW_TOOLSET=full` in your MCP client settings or shell.
 
 ### 2. PNG Export Path Validation Error

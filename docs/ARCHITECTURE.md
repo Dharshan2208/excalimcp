@@ -61,10 +61,10 @@ flowchart TD
 
 ### 1. Protocol Layer (FastMCP & stdio)
 - Implements the MCP JSON-RPC 2.0 specification over standard input/output (`stdio`).
-- Registers tools with explicit input and output schemas, JSON Schema constraints, and safety annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`).
+- Registers tools with explicit input and output schemas, JSON Schema constraints, and safety annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 - Controls tool schema exposure based on `EXCALIDRAW_TOOLSET`:
-  - `core` (default): 14 curated tools (~5,118 `cl100k_base` tokens compact JSON).
-  - `full`: 18 tools (~7,232 `cl100k_base` tokens compact JSON).
+  - `core` (default): 14 curated tools.
+  - `full`: 18 tools.
 - Strips redundant `outputSchema` definitions, hoists shared `$defs`, flattens nullable unions, and serializes tool outputs to minified compact JSON.
 - Serves static and parameterized MCP resources (`excalidraw://capabilities`, `excalidraw://fonts`, `excalidraw://guide/{topic}`, `exca-mcp://skills/index`, `exca-mcp://skills/{name}`) and task prompts.
 
@@ -112,7 +112,7 @@ flowchart LR
 | ![Before Auto-Fix](images/before_autofix.png) | ![After Auto-Fix](images/after_autofix.png) |
 
 ### 4. Rendering & Export Subsystems
-- **Headless Rasterization (`renderer.py`)**: Pillow-powered rasterization generating PNG exports up to 8192 px and inline previews capped to model envelopes (`max_dimension=1568`).
+- **Headless Rasterization (`renderer.py`)**: Pillow-powered rasterization generating PNG exports up to 4096 px at `scale <= 1.0` (8192 px when `scale > 1.0`) and inline previews capped to model envelopes (`max_dimension=1568`).
 - **Scene Serialization (`scene.py`)**: Confined, atomic scene persistence in native Excalidraw Schema v2 format (`.excalidraw`).
 - **Encrypted Web Sharing (`sharing.py`)**: Client-side 128-bit AES-GCM encrypted URL generation for direct sharing to `excalidraw.com`.
 
