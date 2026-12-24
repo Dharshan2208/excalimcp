@@ -3,6 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -283,40 +284,136 @@ class Phase4EvalHarnessTests(unittest.TestCase):
         svc.import_scene(data=raw_text, mode="replace")
         diag = svc.auto_fix_layout(dry_run=True)
 
-        async def _typo():
-            srv = create_server(toolset="core")
-            res = await srv.read_resource("excalidraw://guide/typography")
-            return res.contents[0].content
+        async def _server_facts():
+            core_srv = create_server(toolset="core")
+            full_srv = create_server(toolset="full")
+            core_tools = await core_srv.list_tools()
+            full_tools = await full_srv.list_tools()
+            res = await core_srv.read_resource("excalidraw://guide/typography")
+            return len(core_tools), len(full_tools), res.contents[0].content
 
-        typo_md = asyncio.run(_typo())
-        self.assertIn("**connector_label**: 14", typo_md)
+        core_count, full_count, typo_md = asyncio.run(_server_facts())
+        conn_fs_match = re.search(r"\*\*connector_label\*\*:\s*(\d+)", typo_md)
+        self.assertIsNotNone(conn_fs_match)
+        conn_fs = conn_fs_match.group(1)
+
+        tool_count_label = f"{core_count} Core / {full_count} Full Tools"
+        self.assertTrue(any(tool_count_label in lbl for lbl in texts_by_container.values()))
 
         min_fs = min(int(e["fontSize"]) for e in els if e.get("type") == "text" and e.get("fontSize"))
         t1_id = next(fid for fid, n in frames.items() if "Tier 1" in n)
         t2_id = next(fid for fid, n in frames.items() if "Tier 2" in n)
         t3_id = next(fid for fid, n in frames.items() if "Tier 3" in n)
-        t456_ids = {fid for fid, n in frames.items() if any(t in n for t in ("Tier 4", "Tier 5", "Tier 6"))}
+        t4a_id = next(fid for fid, n in frames.items() if "Tier 4A" in n)
+        t4b_id = next(fid for fid, n in frames.items() if "Tier 4B" in n)
+        t4_ids = {t4a_id, t4b_id}
+
+        t3_to_t4a_sources = {
+            (a.get("startBinding") or {}).get("elementId")
+            for a in arrows
+            if by_id.get((a.get("startBinding") or {}).get("elementId"), {}).get("frameId") == t3_id
+            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") == t4a_id
+        }
+        self.assertEqual(len(t3_to_t4a_sources), 1)
+        expected_q0 = texts_by_container[next(iter(t3_to_t4a_sources))].splitlines()[0]
+
+        browser_id = next(
+            e["id"]
+            for e in els
+            if e.get("frameId") == t1_id and "Browser Live Canvas" in texts_by_container.get(e["id"], "")
+        )
+        hop1 = [
+            a
+            for a in arrows
+            if a.get("strokeStyle") == "dashed"
+            and (a.get("startBinding") or {}).get("elementId") == browser_id
+            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") == t2_id
+        ]
+        self.assertEqual(len(hop1), 1)
+        hop1_target = (hop1[0].get("endBinding") or {}).get("elementId")
+        hop2 = [
+            a
+            for a in arrows
+            if a.get("strokeStyle") == "dashed"
+            and (a.get("startBinding") or {}).get("elementId") == hop1_target
+            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") == t3_id
+        ]
+        self.assertEqual(len(hop2), 1)
+        expected_q1 = texts_by_container[hop2[0]["id"]]
+
+        t4b_rose_ids = {
+            e["id"]
+            for e in els
+            if e.get("type") == "rectangle" and e.get("frameId") == t4b_id and e.get("backgroundColor") == "#fff5f5"
+        }
+        expected_q2 = str(sum(1 for a in arrows if (a.get("startBinding") or {}).get("elementId") in t4b_rose_ids))
+
+        t2_tool_shape = next(
+            e
+            for e in els
+            if e.get("frameId") == t2_id and tool_count_label in texts_by_container.get(e["id"], "")
+        )
+        expected_q3 = str(int(round(t2_tool_shape["width"] + t2_tool_shape["height"])))
+
+        t4a_amber = [
+            e
+            for e in els
+            if e.get("type") == "rectangle" and e.get("frameId") == t4a_id and e.get("backgroundColor") == "#fff9db"
+        ]
+        self.assertEqual(len(t4a_amber), 1)
+        expected_q4 = texts_by_container[t4a_amber[0]["id"]].splitlines()[0]
+
+        legend_els = [
+            e
+            for e in els
+            if e.get("frameId") is None
+            and e.get("type") in ("rectangle", "text")
+            and e.get("containerId") is None
+            and e.get("x", 0) >= 800
+            and e.get("y", 9999) <= 100
+        ]
+        expected_q5 = str(len(legend_els))
+
+        self.assertEqual(len(arrows), 21)
+        expected_q6 = str(diag["status"] == "no_changes_needed" and all(bool(a.get("elbowed")) for a in arrows))
+
+        t4b_dashed = [
+            a
+            for a in arrows
+            if a.get("strokeStyle") == "dashed"
+            and by_id.get((a.get("startBinding") or {}).get("elementId"), {}).get("frameId") == t4b_id
+            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") == t4b_id
+        ]
+        self.assertEqual(len(t4b_dashed), 1)
+        expected_q7 = texts_by_container[t4b_dashed[0]["id"]]
+
+        expected_q8 = f"{min_fs}/{conn_fs}"
+
         t1_to_t2 = sum(
             1
             for a in arrows
             if by_id.get((a.get("startBinding") or {}).get("elementId"), {}).get("frameId") == t1_id
             and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") == t2_id
         )
-        t3_to_456 = sum(
+        t3_to_t4 = sum(
             1
             for a in arrows
             if by_id.get((a.get("startBinding") or {}).get("elementId"), {}).get("frameId") == t3_id
-            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") in t456_ids
+            and by_id.get((a.get("endBinding") or {}).get("elementId"), {}).get("frameId") in t4_ids
         )
+        expected_q9 = str(t3_to_t4 - t1_to_t2)
 
-        self.assertEqual(qa_answers[0], "SceneService (Master Facade)")
-        self.assertEqual(qa_answers[1], "Sync Mutations")
-        self.assertEqual(qa_answers[2], "1")
-        self.assertEqual(qa_answers[3], "520")
-        self.assertEqual(qa_answers[4], "auto_fix_layout")
-        self.assertEqual(qa_answers[5], "14")
-        self.assertEqual(qa_answers[6], str(diag["status"] == "no_changes_needed" and all(bool(a.get("elbowed")) for a in arrows)))
-        self.assertEqual(qa_answers[7], "Read Resource URI")
-        self.assertEqual(qa_answers[8], f"{min_fs}/14")
-        self.assertEqual(qa_answers[9], str(t3_to_456 - t1_to_t2))
-        self.assertTrue(any("Core / 48 Full Tools" in lbl for lbl in texts_by_container.values()))
+        expected_answers = [
+            expected_q0,
+            expected_q1,
+            expected_q2,
+            expected_q3,
+            expected_q4,
+            expected_q5,
+            expected_q6,
+            expected_q7,
+            expected_q8,
+            expected_q9,
+        ]
+        for idx, (actual, expected) in enumerate(zip(qa_answers, expected_answers, strict=True)):
+            self.assertEqual(actual, expected, f"qa_pair[{idx}] mismatch")
