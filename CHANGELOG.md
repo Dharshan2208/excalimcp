@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-29
+
+### Changed
+- **CLI & Repository Alignment**: Renamed the primary CLI command, generated MCP client configurations (`config_printer.py`, `mcp.json`), `Dockerfile` entrypoint, `installer.py`, `doctor.py`, and documentation from `exca-mcp` to `excalimcp` while keeping `exca-mcp://` resource URIs unchanged.
+- **Skills Discovery Path**: Moved `.skills/` to `skills/` (updating wheel packaging, `Dockerfile`, `.github/workflows/release.yml`, `excalidraw_mcp/skills.py`, and tests) for `npx skills add` compatibility and documented `npx skills` installation in `README.md` and `docs/skills.md`.
+- **Repository Metadata**: Updated `pyproject.toml` `[project.urls]`, `server.json` (`io.github.Dharshan2208/excalimcp` and `https://github.com/Dharshan2208/excalimcp.git`), badges, security advisory links, clone commands, and `config_printer.py` links from `Dharshan2208/excalidraw-mcp` to `Dharshan2208/excalimcp`.
+- **Architecture Diagram & Docs Sync**: Refactored `docs/architecture.excalidraw` and `docs/architecture.png` (`14 Core / 18 Full Tools`, 5 tier frames, 21 arrows), aligned `evals/mcp_eval.xml` and `tests/test_phase4_regressions.py`, streamlined `README.md`, and synced `docs/ARCHITECTURE.md`, `docs/operations.md`, `docs/security.md`, `docs/skills.md`, and `docs/tools.md` with current tool counts, safety annotations, HTTP/WS auth, and PNG limits; added `.env` to `.gitignore`.
+
+### Fixed
+- **Console Script Backward Compatibility**: Restored `exca-mcp` as a console script alias in `pyproject.toml` `[project.scripts]` so existing `v0.5.1` client configurations remain functional.
+
+## [0.5.1] - 2026-12-18
+
+### Changed
+- **Package Rename**: Renamed PyPI distribution from `exca-mcp` to `excalimcp` in `pyproject.toml`, `server.json`, `excalidraw_mcp/server.py`, `.github/workflows/release.yml`, and `README.md`, adding the `excalimcp` console script alongside `exca-mcp` and `excalidraw-mcp`.
+- **Toolset Consolidation (`14` Core / `18` Full Tools)**: Promoted `scene_storage` and merged `export_diagram` (`png`/`svg`) to the default `core` profile; removed duplicate `export_png`, `export_svg`, `export_to_excalidraw_url`, and `read_diagram_guide` tools.
+- **Skill Resources & Prompts**: Converted individual skill and reference resources to MCP URI templates (`exca-mcp://skills/{name}` and `exca-mcp://skills/{name}/references/{ref}`), retired the redundant `excalidraw-workflow` skill, and updated `install-skills --claude` to generate a unified `SKILL.md` linking bundled references.
+- **Docs Consolidation**: Removed unused `MANIFEST.in` and obsolete planning/migration docs (`docs/ROUTING_DESIGN.md`, `docs/migration_v030.md`, `docs/improvement-plan.md`, `docs/graph-generation.md`, `docs/features.md`, `docs/auto-fix-layout.md`), folding details into `docs/tools.md` and `docs/ARCHITECTURE.md`.
+
+### Added
+- **Schema & Payload Optimization**: Added parameter descriptions, tool titles, and complete `ToolAnnotations`; flattened nullable `anyOf` unions; hoisted shared `Color`/`Arrowhead` `$defs`; stripped `outputSchema`; enforced `extra="forbid"` on `BatchOperation`; and capped `inspect_scene` output at `25,000` characters with list slicing.
+- **Pagination & Resources**: Added `offset`/`next_offset` pagination to `inspect_scene(mode="find")` (`find_elements`) and `get_scene`, and exposed `guide` and `fonts` lookups in `resources.get_resource`.
+- **CLI Targets**: Added `--codex`, `--opencode`, `--agents`, and `--agy` targets to `install-skills`, plus `codex` and `claude` alias support in `print-config`.
+- **Evals & Release CI**: Added deterministic scene validator `.skills/scripts/validate_scene.py`, `.skills/evals/evals.json`, and `evals/mcp_eval.xml`; aligned `.github/workflows/release.yml` with Ruff, Mypy, `uv lock --check`, Python 3.12–3.14 tests, tag-version checks, and GitHub Release asset uploads.
+
+### Security
+- **Streamable HTTP Isolation & Auth**: Isolated HTTP client scenes per `Mcp-Session-Id`, added optional `EXCALIDRAW_HTTP_TOKEN` bearer/header auth, and wired `HostOriginGuardMiddleware` configuration (`EXCALIDRAW_ALLOW_REMOTE`, `EXCALIDRAW_HTTP_ALLOWED_HOSTS`, `EXCALIDRAW_HTTP_ALLOWED_ORIGINS`).
+- **Live Server & Export Hardening**: Enforced loopback host validation, `Origin` checks across `/api/scene`, `/api/screenshot`, and `/ws`, and WebSocket `expected_revision` validation in `live_server`; clamped SVG output to `16,384` px, hardened Obsidian `%%` escaping and linear-time block parsing, set `0o600` permissions on local sharing backup files, and unified export target/symlink guards.
+
+### Fixed
+- **Batch & Guide Parity**: Fixed `batch_mutate` handling for `update_element` position/size/`routing_mode`, `connect` routing defaults (`elbowed=False`/`None`), and frame-safe `move`/`resize`; rendered full markdown sections in `excalidraw://guide/{topic}` and synced all 5 remaining skills and MCP prompts with live schemas.
+
 ## [0.5.0] - 2026-11-25
 
 ### Added
