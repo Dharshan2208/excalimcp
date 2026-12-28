@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "excalimcp"
-version = "0.5.1"
+version = "0.5.2"
 description = "A local MCP server for creating and editing Excalidraw documents"
 readme = "README.md"
 license = "MIT"
