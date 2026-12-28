@@ -48,6 +48,7 @@ Changelog = "https://github.com/Dharshan2208/excalimcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 excalimcp = "excalidraw_mcp.server:main"
+exca-mcp = "excalidraw_mcp.server:main"
 excalidraw-mcp = "excalidraw_mcp.server:main"
 
 [tool.hatch.build.targets.wheel]
