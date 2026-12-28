@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.2] - 2026-12-29
 
+Note: the GitHub repository was renamed from Dharshan2208/excalidraw-mcp to Dharshan2208/excalimcp. PyPI shows a 'Change of provenance' warning on 0.5.2 for this reason.
+
 ### Changed
 - **CLI & Repository Alignment**: Renamed the primary CLI command, generated MCP client configurations (`config_printer.py`, `mcp.json`), `Dockerfile` entrypoint, `installer.py`, `doctor.py`, and documentation from `exca-mcp` to `excalimcp` while keeping `exca-mcp://` resource URIs unchanged.
 - **Skills Discovery Path**: Moved `.skills/` to `skills/` (updating wheel packaging, `Dockerfile`, `.github/workflows/release.yml`, `excalidraw_mcp/skills.py`, and tests) for `npx skills add` compatibility and documented `npx skills` installation in `README.md` and `docs/skills.md`.
