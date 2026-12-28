@@ -397,6 +397,102 @@ def layered_layout(
     return positioned
 
 
+def _layout_group(
+    nodes,
+    edges,
+    layout,
+    direction,
+    start_x,
+    start_y,
+    rank_gap,
+    node_gap,
+):
+    if layout == "layered":
+        try:
+            return layered_layout(
+                nodes,
+                edges,
+                direction=direction,
+                start_x=start_x,
+                start_y=start_y,
+                rank_gap=rank_gap,
+                node_gap=node_gap,
+            )
+        except SceneError:
+            return linear_layout(
+                nodes,
+                direction=direction,
+                start_x=start_x,
+                start_y=start_y,
+                gap=node_gap,
+            )
+    return linear_layout(
+        nodes,
+        direction=direction,
+        start_x=start_x,
+        start_y=start_y,
+        gap=node_gap,
+    )
+
+
+def _rank_macro_nodes(
+    macro_ids: list[str],
+    macro_edges: list[tuple[str, str]],
+) -> dict[str, int]:
+    """Topological rank assignment for collapsed macro-nodes, breaking any macro cycles."""
+    incoming: dict[str, int] = {mid: 0 for mid in macro_ids}
+    outgoing: dict[str, list[str]] = defaultdict(list)
+    for src, tgt in macro_edges:
+        outgoing[src].append(tgt)
+        incoming[tgt] += 1
+
+    order_index = {mid: idx for idx, mid in enumerate(macro_ids)}
+    rank: dict[str, int] = {}
+    visited: set[str] = set()
+    queued: set[str] = set()
+    queue: deque[str] = deque()
+
+    for mid in macro_ids:
+        if incoming[mid] == 0:
+            rank[mid] = 0
+            queue.append(mid)
+            queued.add(mid)
+
+    def _visit(current: str) -> None:
+        visited.add(current)
+        cur_rank = rank.get(current, 0)
+        for target in outgoing[current]:
+            if target in visited:
+                continue
+            rank[target] = max(rank.get(target, 0), cur_rank + 1)
+            incoming[target] -= 1
+            if incoming[target] <= 0 and target not in queued:
+                queue.append(target)
+                queued.add(target)
+
+    while len(visited) < len(macro_ids):
+        if queue:
+            current = queue.popleft()
+            if current in visited:
+                continue
+            _visit(current)
+        else:
+            remaining = [mid for mid in macro_ids if mid not in visited]
+            chosen = min(
+                remaining,
+                key=lambda mid: (
+                    max(0, incoming[mid]),
+                    0 if mid in rank else 1,
+                    -len(outgoing[mid]),
+                    order_index[mid],
+                ),
+            )
+            rank.setdefault(chosen, 0)
+            _visit(chosen)
+
+    return rank
+
+
 def clustered_layout(
     nodes,
     edges,
@@ -422,30 +518,26 @@ def clustered_layout(
         if cid and cid not in cluster_lookup:
             raise SceneError(f"Unknown cluster '{cid}' on node '{node['id']}'")
 
-    positioned_nodes = []
-    frames = []
+    if not clusters:
+        unclustered = _layout_group(
+            nodes, edges, layout, direction, start_x, start_y, rank_gap, node_gap
+        )
+        return [{**n, "frame_id": None} for n in unclustered], []
 
-    cursor_x, cursor_y = start_x, start_y
-
+    cluster_layouts: dict[str, dict[str, Any]] = {}
     for cid in cluster_order:
         c_label = cluster_lookup[cid]
         c_nodes = [node for node in nodes if node.get("cluster") == cid]
         if not c_nodes:
-            fw, fh = 240, 160
-            frames.append(
-                {
-                    "id": cid,
-                    "name": c_label,
-                    "x": cursor_x,
-                    "y": cursor_y,
-                    "w": fw,
-                    "h": fh,
-                }
-            )
-            if direction == "horizontal":
-                cursor_x += fw + cluster_gap
-            else:
-                cursor_y += fh + cluster_gap
+            cluster_layouts[cid] = {
+                "id": cid,
+                "name": c_label,
+                "w": 240,
+                "h": 160,
+                "local_fx": 0,
+                "local_fy": 0,
+                "nodes": [],
+            }
             continue
 
         c_node_ids = {n["id"] for n in c_nodes}
@@ -454,104 +546,204 @@ def clustered_layout(
             for e in edges
             if e.get("source") in c_node_ids and e.get("target") in c_node_ids
         ]
-
-        inner_start_x = cursor_x + cluster_padding
-        inner_start_y = cursor_y + cluster_padding + 20
-
-        if layout == "layered":
-            try:
-                c_pos = layered_layout(
-                    c_nodes,
-                    c_edges,
-                    direction=direction,
-                    start_x=inner_start_x,
-                    start_y=inner_start_y,
-                    rank_gap=rank_gap,
-                    node_gap=node_gap,
-                )
-            except SceneError:
-                c_pos = linear_layout(
-                    c_nodes,
-                    direction=direction,
-                    start_x=inner_start_x,
-                    start_y=inner_start_y,
-                    gap=node_gap,
-                )
-        else:
-            c_pos = linear_layout(
-                c_nodes,
-                direction=direction,
-                start_x=inner_start_x,
-                start_y=inner_start_y,
-                gap=node_gap,
-            )
-
+        c_pos = _layout_group(
+            c_nodes, c_edges, layout, direction, 0, 0, rank_gap, node_gap
+        )
         min_x = min(n["x"] for n in c_pos)
         min_y = min(n["y"] for n in c_pos)
         max_x = max(n["x"] + n["w"] for n in c_pos)
         max_y = max(n["y"] + n["h"] for n in c_pos)
-
         fw = (max_x - min_x) + (2 * cluster_padding)
         fh = (max_y - min_y) + (2 * cluster_padding + 20)
-        fx = min_x - cluster_padding
-        fy = min_y - (cluster_padding + 20)
+        cluster_layouts[cid] = {
+            "id": cid,
+            "name": c_label,
+            "w": fw,
+            "h": fh,
+            "local_fx": min_x - cluster_padding,
+            "local_fy": min_y - (cluster_padding + 20),
+            "nodes": c_pos,
+        }
 
+    # Build collapsed macro-graph in declaration order across clusters and free nodes
+    macro_ids: list[str] = []
+    macro_meta: dict[str, dict[str, Any]] = {}
+    node_to_macro: dict[str, str] = {}
+    seen_clusters: set[str] = set()
+
+    for node in nodes:
+        cid = node.get("cluster")
+        if cid:
+            mid = f"cluster:{cid}"
+            node_to_macro[node["id"]] = mid
+            if cid not in seen_clusters:
+                seen_clusters.add(cid)
+                info = cluster_layouts[cid]
+                macro_ids.append(mid)
+                macro_meta[mid] = {
+                    "kind": "cluster",
+                    "cid": cid,
+                    "w": info["w"],
+                    "h": info["h"],
+                }
+        else:
+            mid = f"node:{node['id']}"
+            node_to_macro[node["id"]] = mid
+            fs = node.get("fontSize") or node.get("font_size") or 20
+            ff = node.get("fontFamily") or node.get("font_family")
+            w, h = shape_dimensions(
+                node["shape"], node["label"], font_size=fs, font_family=ff
+            )
+            macro_ids.append(mid)
+            macro_meta[mid] = {
+                "kind": "node",
+                "node": {
+                    **node,
+                    "label": wrap_text_to_shape(
+                        node["label"],
+                        shape=node["shape"],
+                        target_w=w,
+                        font_size=fs,
+                        font_family=ff,
+                    ),
+                },
+                "w": w,
+                "h": h,
+            }
+
+    for cid in cluster_order:
+        if cid not in seen_clusters:
+            mid = f"cluster:{cid}"
+            info = cluster_layouts[cid]
+            macro_ids.append(mid)
+            macro_meta[mid] = {
+                "kind": "cluster",
+                "cid": cid,
+                "w": info["w"],
+                "h": info["h"],
+            }
+
+    macro_edges_labeled: list[tuple[str, str, str]] = []
+    for e in edges:
+        m_src = node_to_macro.get(e.get("source"))
+        m_tgt = node_to_macro.get(e.get("target"))
+        if m_src and m_tgt and m_src != m_tgt:
+            macro_edges_labeled.append((m_src, m_tgt, e.get("label") or ""))
+
+    if layout == "layered":
+        rank = _rank_macro_nodes(
+            macro_ids, [(src, tgt) for src, tgt, _ in macro_edges_labeled]
+        )
+    else:
+        rank = {mid: idx for idx, mid in enumerate(macro_ids)}
+
+    groups: dict[int, list[str]] = defaultdict(list)
+    for mid in macro_ids:
+        groups[rank.get(mid, 0)].append(mid)
+
+    sorted_levels = sorted(groups)
+    inter_rank_gaps: dict[int, float] = {}
+    for i, level in enumerate(sorted_levels[:-1]):
+        next_level = sorted_levels[i + 1]
+        has_cluster = any(
+            macro_meta[mid]["kind"] == "cluster"
+            for mid in groups[level] + groups[next_level]
+        )
+        max_lbl_len = 0
+        for src, tgt, lbl in macro_edges_labeled:
+            r_src, r_tgt = rank.get(src, 0), rank.get(tgt, 0)
+            if (r_src == level and r_tgt >= next_level) or (
+                r_tgt == level and r_src >= next_level
+            ):
+                if lbl:
+                    max_lbl_len = max(
+                        max_lbl_len, max(len(line) for line in lbl.splitlines())
+                    )
+        if direction == "horizontal":
+            needed_gap = max_lbl_len * 9 + 50 if max_lbl_len > 0 else rank_gap
+        else:
+            needed_gap = max_lbl_len * 4 + 40 if max_lbl_len > 0 else rank_gap
+        base_gap = max(rank_gap, cluster_gap) if has_cluster else rank_gap
+        inter_rank_gaps[level] = max(base_gap, needed_gap)
+
+    primary_dim = "w" if direction == "horizontal" else "h"
+    cross_dim = "h" if direction == "horizontal" else "w"
+
+    def _pair_cross_gap(mid_a: str, mid_b: str) -> float:
+        if (
+            macro_meta[mid_a]["kind"] == "cluster"
+            or macro_meta[mid_b]["kind"] == "cluster"
+        ):
+            return max(node_gap, cluster_gap)
+        return node_gap
+
+    offsets: dict[int, float] = {}
+    cursor = 0.0
+    for level in sorted_levels:
+        offsets[level] = cursor
+        rg = inter_rank_gaps.get(level, rank_gap)
+        cursor += max(macro_meta[mid][primary_dim] for mid in groups[level]) + rg
+
+    rank_cross_spans: dict[int, float] = {}
+    for level in sorted_levels:
+        level_mids = groups[level]
+        span = sum(macro_meta[mid][cross_dim] for mid in level_mids)
+        for j in range(len(level_mids) - 1):
+            span += _pair_cross_gap(level_mids[j], level_mids[j + 1])
+        rank_cross_spans[level] = span
+
+    max_cross_span = max(rank_cross_spans.values()) if rank_cross_spans else 0.0
+
+    placed_macros: dict[str, tuple[float, float]] = {}
+    for level in sorted_levels:
+        level_mids = groups[level]
+        cross = (max_cross_span - rank_cross_spans[level]) / 2.0
+        rank_primary_max = max(macro_meta[mid][primary_dim] for mid in level_mids)
+        for j, mid in enumerate(level_mids):
+            meta = macro_meta[mid]
+            primary_offset = offsets[level] + (rank_primary_max - meta[primary_dim]) / 2.0
+            mx = start_x + (primary_offset if direction == "horizontal" else cross)
+            my = start_y + (cross if direction == "horizontal" else primary_offset)
+            placed_macros[mid] = (mx, my)
+            if j + 1 < len(level_mids):
+                cross += meta[cross_dim] + _pair_cross_gap(mid, level_mids[j + 1])
+
+    positioned_nodes = []
+    frames = []
+    for cid in cluster_order:
+        info = cluster_layouts[cid]
+        fx, fy = placed_macros[f"cluster:{cid}"]
         frames.append(
             {
                 "id": cid,
-                "name": c_label,
+                "name": info["name"],
                 "x": fx,
                 "y": fy,
-                "w": fw,
-                "h": fh,
+                "w": info["w"],
+                "h": info["h"],
             }
         )
-
-        for n in c_pos:
-            positioned_nodes.append({**n, "frame_id": cid})
-
-        if direction == "horizontal":
-            cursor_x = fx + fw + cluster_gap
-        else:
-            cursor_y = fy + fh + cluster_gap
-
-    unclustered = [node for node in nodes if not node.get("cluster")]
-    if unclustered:
-        unclustered_ids = {n["id"] for n in unclustered}
-        u_edges = [
-            e
-            for e in edges
-            if e.get("source") in unclustered_ids and e.get("target") in unclustered_ids
-        ]
-        if layout == "layered":
-            try:
-                u_pos = layered_layout(
-                    unclustered,
-                    u_edges,
-                    direction=direction,
-                    start_x=cursor_x,
-                    start_y=cursor_y,
-                    rank_gap=rank_gap,
-                    node_gap=node_gap,
-                )
-            except SceneError:
-                u_pos = linear_layout(
-                    unclustered,
-                    direction=direction,
-                    start_x=cursor_x,
-                    start_y=cursor_y,
-                    gap=node_gap,
-                )
-        else:
-            u_pos = linear_layout(
-                unclustered,
-                direction=direction,
-                start_x=cursor_x,
-                start_y=cursor_y,
-                gap=node_gap,
+        dx = fx - info["local_fx"]
+        dy = fy - info["local_fy"]
+        for n in info["nodes"]:
+            positioned_nodes.append(
+                {**n, "x": n["x"] + dx, "y": n["y"] + dy, "frame_id": cid}
             )
-        for n in u_pos:
-            positioned_nodes.append({**n, "frame_id": None})
+
+    for mid in macro_ids:
+        meta = macro_meta[mid]
+        if meta["kind"] == "node":
+            nx, ny = placed_macros[mid]
+            positioned_nodes.append(
+                {
+                    **meta["node"],
+                    "x": nx,
+                    "y": ny,
+                    "w": meta["w"],
+                    "h": meta["h"],
+                    "frame_id": None,
+                }
+            )
 
     return positioned_nodes, frames
 
