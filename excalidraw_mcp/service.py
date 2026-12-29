@@ -198,7 +198,12 @@ def _reroute_connector(index, connector):
     if not start_id or not end_id or start_id not in index or end_id not in index:
         return
     source, target = index[start_id], index[end_id]
-    from .routing import build_scene_routing_context, resolve_arrow_routing_mode, route_connector_scene_aware
+    from .routing import (
+        build_scene_routing_context,
+        connector_binding,
+        resolve_arrow_routing_mode,
+        route_connector_scene_aware,
+    )
 
     mode = resolve_arrow_routing_mode(connector, default="auto")
     if mode in ("orthogonal", "curved", "auto"):
@@ -211,7 +216,8 @@ def _reroute_connector(index, connector):
         connector["elbowed"] = chosen == "orthogonal"
         if chosen == "curved":
             connector["roundness"] = {"type": 2}
-        origin_x, origin_y = world_pts[0]
+        start, end = world_pts[0], world_pts[-1]
+        origin_x, origin_y = start
         connector["x"] = origin_x
         connector["y"] = origin_y
         connector["points"] = [[pt[0] - origin_x, pt[1] - origin_y] for pt in world_pts]
@@ -229,6 +235,8 @@ def _reroute_connector(index, connector):
             abs(end[0] - start[0]),
             abs(end[1] - start[1]),
         )
+    connector["startBinding"] = connector_binding(source, start)
+    connector["endBinding"] = connector_binding(target, end)
     label = _label_for(index, connector["id"])
     if label:
         _center_label(label, connector, index=index)
@@ -1171,20 +1179,10 @@ class SceneService:
                 connector = arrow(
                     *start, *end, elbowed=False, routing_mode=routing_mode, **style
                 )
-            connector["startBinding"] = {
-                "elementId": source_id,
-                "focus": 0,
-                "gap": 0,
-                "fixedPoint": [0.5, 0.5],
-                "mode": "inside",
-            }
-            connector["endBinding"] = {
-                "elementId": target_id,
-                "focus": 0,
-                "gap": 0,
-                "fixedPoint": [0.5, 0.5],
-                "mode": "inside",
-            }
+            from .routing import connector_binding
+
+            connector["startBinding"] = connector_binding(source, start)
+            connector["endBinding"] = connector_binding(target, end)
             document["elements"].append(connector)
             label_id = None
             if label:
@@ -2315,20 +2313,10 @@ class SceneService:
                         connector = arrow(
                             *start, *end, elbowed=False, routing_mode=op_routing_mode, **style
                         )
-                    connector["startBinding"] = {
-                        "elementId": source_id,
-                        "focus": 0,
-                        "gap": 0,
-                        "fixedPoint": [0.5, 0.5],
-                        "mode": "inside",
-                    }
-                    connector["endBinding"] = {
-                        "elementId": target_id,
-                        "focus": 0,
-                        "gap": 0,
-                        "fixedPoint": [0.5, 0.5],
-                        "mode": "inside",
-                    }
+                    from .routing import connector_binding
+
+                    connector["startBinding"] = connector_binding(source, start)
+                    connector["endBinding"] = connector_binding(target, end)
                     document["elements"].append(connector)
                     index[connector["id"]] = connector
                     lbl_id = None
@@ -3121,6 +3109,7 @@ class SceneService:
             {},
             {node["id"]: node for node in positioned},
         )
+        shape_el_map = {}
         for node in positioned:
             f_id = cluster_map.get(node.get("frame_id"))
             node_style = dict(style)
@@ -3151,6 +3140,7 @@ class SceneService:
                 frame_id=f_id,
             )
             elements.extend(group)
+            shape_el_map[node["id"]] = group[0]
             id_map[node["id"]] = {
                 "element_id": group[0]["id"],
                 "label_id": group[1]["id"] if len(group) > 1 else None,
@@ -3233,20 +3223,10 @@ class SceneService:
             edge_elbowed = edge_mode == "orthogonal"
             stored_mode = edge.get("routing_mode") or routing_mode
             connector = arrow(*start, *end, elbowed=edge_elbowed, routing_mode=stored_mode, **edge_style)
-            connector["startBinding"] = {
-                "elementId": id_map[edge["source"]]["element_id"],
-                "focus": 0,
-                "gap": 0,
-                "fixedPoint": [0.5, 0.5],
-                "mode": "inside",
-            }
-            connector["endBinding"] = {
-                "elementId": id_map[edge["target"]]["element_id"],
-                "focus": 0,
-                "gap": 0,
-                "fixedPoint": [0.5, 0.5],
-                "mode": "inside",
-            }
+            from .routing import connector_binding
+
+            connector["startBinding"] = connector_binding(shape_el_map[edge["source"]], start)
+            connector["endBinding"] = connector_binding(shape_el_map[edge["target"]], end)
             elements.append(connector)
             label_id = None
             if edge["label"]:

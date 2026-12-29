@@ -28,7 +28,7 @@ from excalidraw_mcp.auto_fix import (
     summarize_planned_repairs,
 )
 from excalidraw_mcp.text_padding import required_container_size
-from excalidraw_mcp.elements import arrow, frame, rect, text
+from excalidraw_mcp.elements import arrow, diamond, frame, rect, text
 from excalidraw_mcp.errors import SceneError
 from excalidraw_mcp.fonts import measure_text_dimensions
 from excalidraw_mcp.layout import wrap_text_to_shape
@@ -1477,6 +1477,48 @@ class AutoFixAdversarialStressAndEdgeCaseTests(unittest.TestCase):
         repaired = auto_fix_scene_layout(doc, repair_scope="text")
         after_text = next(e["text"] for e in repaired["document"]["elements"] if e["id"] == cb["text_id"])
         self.assertEqual(after_text, before_text)
+
+    def test_diamond_overlapping_box_crossing_slanted_edge_is_not_intentional(self):
+        """A box inside a diamond's AABB corners (crossing slanted edges) is a real overlap."""
+        d = diamond(240.0, 130.0, 356.0, 120.0)
+        d["id"] = "validator"
+        r = rect(409.0, 134.5, 177.0, 53.0)
+        r["id"] = "gateway"
+        self.assertFalse(is_intentional_overlap(d, r))
+
+    def test_auto_fix_separates_connected_diamond_and_box_with_no_overlap(self):
+        """Connected auth-flow nodes overlapping a larger diamond are separated cleanly."""
+        c1 = self.service.add_shape("rectangle", 100, 200, 160, 80, label="Client", font_family="hand", roughness=1)
+        c2 = self.service.add_shape("rectangle", 380, 200, 180, 80, label="Auth Gateway", font_family="hand", roughness=1)
+        c3 = self.service.add_shape("diamond", 220, 190, 240, 120, label="Token Validator", font_family="hand", roughness=1)
+        c4 = self.service.add_shape("rectangle", 460, 240, 180, 80, label="Session Store", font_family="hand", roughness=1)
+        self.service.connect(c1["rectangle_id"], c2["rectangle_id"], elbowed=True, routing_mode="orthogonal")
+        self.service.connect(c2["rectangle_id"], c3["diamond_id"], elbowed=True, routing_mode="orthogonal")
+        self.service.connect(c3["diamond_id"], c4["rectangle_id"], elbowed=True, routing_mode="orthogonal")
+
+        doc = self.service.state.document()
+        for el in doc["elements"]:
+            if el["id"] == c2["rectangle_id"]:
+                el["width"], el["height"], el["x"], el["y"] = 105.0, 46.0, 210.0, 215.0
+            elif el["id"] == c3["diamond_id"]:
+                el["x"], el["y"] = 290.0, 195.0
+            elif el["id"] == c4["rectangle_id"]:
+                el["width"], el["height"], el["x"], el["y"] = 105.0, 46.0, 440.0, 230.0
+
+        res = auto_fix_scene_layout(doc)
+        self.assertEqual(res["status"], "repaired")
+        self.assertEqual(res["final_issues"], [])
+        shapes = [
+            e for e in res["document"]["elements"]
+            if e.get("type") in ("rectangle", "diamond", "ellipse") and not e.get("isDeleted")
+        ]
+        self.assertEqual(len(shapes), 4)
+        for i in range(len(shapes)):
+            for j in range(i + 1, len(shapes)):
+                a, b = shapes[i], shapes[j]
+                ix = max(0.0, min(a["x"] + a["width"], b["x"] + b["width"]) - max(a["x"], b["x"]))
+                iy = max(0.0, min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"]))
+                self.assertTrue(ix <= 0.5 or iy <= 0.5, f"Shapes {a['id']} and {b['id']} still overlap")
 
 
 if __name__ == "__main__":

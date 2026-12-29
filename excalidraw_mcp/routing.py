@@ -7,7 +7,7 @@ multiple-edge offset handling, and collision-free connector label placement.
 from dataclasses import dataclass, field
 import heapq
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .errors import SceneError
 
@@ -27,6 +27,36 @@ def resolve_arrow_routing_mode(arrow_el: dict, default: str = "auto") -> str:
     if isinstance(roundness, dict) and roundness.get("type") == 2 and len(pts) >= 3:
         return "curved"
     return default
+
+
+def connector_binding(
+    shape_el: Dict[str, Any], world_point: Tuple[float, float] | List[float]
+) -> Dict[str, Any]:
+    """Build an Excalidraw orbit binding anchored at the normalized perimeter point."""
+    x = float(shape_el.get("x", 0.0))
+    y = float(shape_el.get("y", 0.0))
+    w = abs(float(shape_el.get("width", 0.0)))
+    h = abs(float(shape_el.get("height", 0.0)))
+    px, py = float(world_point[0]), float(world_point[1])
+    angle = float(shape_el.get("angle", 0.0) or 0.0)
+    if angle:
+        cx, cy = x + w / 2.0, y + h / 2.0
+        cos_a, sin_a = math.cos(-angle), math.sin(-angle)
+        dx, dy = px - cx, py - cy
+        px = cx + dx * cos_a - dy * sin_a
+        py = cy + dx * sin_a + dy * cos_a
+    fx = (px - x) / w if w > 0 else 0.5
+    fy = (py - y) / h if h > 0 else 0.5
+    return {
+        "elementId": shape_el["id"],
+        "focus": 0,
+        "gap": 0,
+        "fixedPoint": [
+            round(max(0.0, min(1.0, fx)), 4),
+            round(max(0.0, min(1.0, fy)), 4),
+        ],
+        "mode": "orbit",
+    }
 
 
 def set_arrow_routing_mode(arrow_el: dict, mode: str) -> None:
@@ -1158,6 +1188,16 @@ def reroute_scene_arrows(
         all_y = [pt[1] for pt in world_pts]
         a["width"] = max(all_x) - min(all_x)
         a["height"] = max(all_y) - min(all_y)
+        if isinstance(a.get("startBinding"), dict):
+            a["startBinding"] = {
+                **a["startBinding"],
+                **connector_binding(source_el, world_pts[0]),
+            }
+        if isinstance(a.get("endBinding"), dict):
+            a["endBinding"] = {
+                **a["endBinding"],
+                **connector_binding(target_el, world_pts[-1]),
+            }
 
         # Register routed segments so subsequent arrows avoid crossing/overlapping
         if aid:

@@ -151,10 +151,50 @@ def _is_cluster_locked(cluster: list[dict[str, Any]]) -> bool:
     return any(bool(s.get("locked")) for s in cluster)
 
 
+def _connected_shape_pairs(arrows: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    """Collect canonical endpoint ID pairs linked by active connectors."""
+    pairs: set[tuple[str, str]] = set()
+    for a in arrows:
+        sb = (a.get("startBinding") or {}).get("elementId")
+        eb = (a.get("endBinding") or {}).get("elementId")
+        if sb and eb and sb != eb:
+            pairs.add((sb, eb) if sb < eb else (eb, sb))
+    return pairs
+
+
+def _shape_contains_rect(
+    outer: dict[str, Any],
+    ox: float,
+    oy: float,
+    ow: float,
+    oh: float,
+    ix1: float,
+    iy1: float,
+    ix2: float,
+    iy2: float,
+    tol: float = 2.0,
+) -> bool:
+    """Check whether an inner bounding box fits geometrically inside outer shape bounds."""
+    if not (ox <= ix1 + tol and oy <= iy1 + tol and ox + ow >= ix2 - tol and oy + oh >= iy2 - tol):
+        return False
+    otype = outer.get("type")
+    if otype not in ("diamond", "ellipse"):
+        return True
+    hx, hy = max(1e-6, ow / 2.0), max(1e-6, oh / 2.0)
+    cx, cy = ox + hx, oy + hy
+    corners = ((ix1, iy1), (ix2, iy1), (ix1, iy2), (ix2, iy2))
+    if otype == "diamond":
+        limit = 1.0 + tol / max(1.0, min(hx, hy))
+        return all((abs(px - cx) / hx + abs(py - cy) / hy) <= limit for px, py in corners)
+    r_limit = 1.0 + tol / max(1.0, min(hx, hy) * 0.5)
+    return all(((px - cx) / hx) ** 2 + ((py - cy) / hy) ** 2 <= r_limit for px, py in corners)
+
+
 def is_intentional_overlap(
     s1: dict[str, Any],
     s2: dict[str, Any],
     warnings: list[str] | None = None,
+    connected_pairs: set[tuple[str, str]] | None = None,
 ) -> bool:
     """Determine if overlap between two shapes is intentional."""
     ao1 = _cd(s1).get("allow_overlap")
@@ -214,24 +254,20 @@ def is_intentional_overlap(
     x2_max = x2_min + w2
     y2_max = y2_min + h2
 
+    # Directly connected nodes are flow peers, not implicit container/child unless explicitly tagged.
+    if connected_pairs and id1 and id2:
+        pair = (id1, id2) if id1 < id2 else (id2, id1)
+        if pair in connected_pairs:
+            return False
+
     # Geometrically nested: one shape is inside the other and substantially smaller
     area1, area2 = w1 * h1, w2 * h2
     if area1 > 0 and area2 > 0 and max(area1, area2) / min(area1, area2) >= 1.25:
         if area1 >= area2:
-            if (
-                x1_min <= x2_min + 2.0
-                and y1_min <= y2_min + 2.0
-                and x1_max >= x2_max - 2.0
-                and y1_max >= y2_max - 2.0
-            ):
+            if _shape_contains_rect(s1, x1_min, y1_min, w1, h1, x2_min, y2_min, x2_max, y2_max):
                 return True
         else:
-            if (
-                x2_min <= x1_min + 2.0
-                and y2_min <= y1_min + 2.0
-                and x2_max >= x1_max - 2.0
-                and y2_max >= y1_max - 2.0
-            ):
+            if _shape_contains_rect(s2, x2_min, y2_min, w2, h2, x1_min, y1_min, x1_max, y1_max):
                 return True
 
     return False
@@ -356,6 +392,7 @@ def diagnose_layout_issues(
     shapes = valid_shapes
     frames = [e for e in active if e.get("type") == "frame"]
     arrows = [e for e in active if e.get("type") in ("arrow", "line")]
+    connected_pairs = _connected_shape_pairs(arrows)
     texts = [e for e in active if e.get("type") == "text"]
 
     bound_map: dict[str, dict[str, Any]] = {}
@@ -439,7 +476,7 @@ def diagnose_layout_issues(
                 break
             id2 = s2["id"]
 
-            if is_intentional_overlap(s1, s2, warnings=warnings):
+            if is_intentional_overlap(s1, s2, warnings=warnings, connected_pairs=connected_pairs):
                 continue
 
             y1_min = _coord(s1, "y")
@@ -642,7 +679,7 @@ def diagnose_layout_issues(
                 break
             id2 = s2["id"]
 
-            if is_intentional_overlap(s1, s2, warnings=warnings):
+            if is_intentional_overlap(s1, s2, warnings=warnings, connected_pairs=connected_pairs):
                 continue
 
             y2_min = _coord(s2, "y")
@@ -1027,6 +1064,7 @@ def _resolve_node_overlaps(
     applied_changes: list[dict[str, Any]],
     skipped_repairs: list[dict[str, Any]],
     warnings: list[str],
+    connected_pairs: set[tuple[str, str]] | None = None,
 ) -> bool:
     """Resolve node overlaps using up to 12 passes. Returns True if any elements were moved."""
     any_moved = False
@@ -1051,7 +1089,7 @@ def _resolve_node_overlaps(
                     break
                 id2 = s2.get("id")
 
-                if is_intentional_overlap(s1, s2, warnings=warnings):
+                if is_intentional_overlap(s1, s2, warnings=warnings, connected_pairs=connected_pairs):
                     continue
 
                 x2_min, y2_min = _coord(s2, "x"), _coord(s2, "y")
@@ -1185,6 +1223,7 @@ def apply_layout_repairs(
     ]
     frames = [e for e in active if e.get("type") == "frame"]
     arrows = [e for e in active if e.get("type") in ("arrow", "line")]
+    connected_pairs = _connected_shape_pairs(arrows)
     texts = [e for e in active if e.get("type") == "text"]
 
     bound_map: dict[str, dict[str, Any]] = {}
@@ -1278,6 +1317,7 @@ def apply_layout_repairs(
             applied_changes,
             skipped_repairs,
             warnings,
+            connected_pairs=connected_pairs,
         )
 
     # =========================================================================
@@ -1361,7 +1401,7 @@ def apply_layout_repairs(
                         break
                     id2 = s2.get("id")
 
-                    if is_intentional_overlap(s1, s2, warnings=warnings):
+                    if is_intentional_overlap(s1, s2, warnings=warnings, connected_pairs=connected_pairs):
                         continue
 
                     y2_min = _coord(s2, "y")
@@ -1452,7 +1492,7 @@ def apply_layout_repairs(
                         break
                     id2 = s2.get("id")
 
-                    if is_intentional_overlap(s1, s2, warnings=warnings):
+                    if is_intentional_overlap(s1, s2, warnings=warnings, connected_pairs=connected_pairs):
                         continue
 
                     x2_min = _coord(s2, "x")
@@ -1537,6 +1577,7 @@ def apply_layout_repairs(
                         applied_changes,
                         skipped_repairs,
                         warnings,
+                        connected_pairs=connected_pairs,
                     )
             else:
                 break

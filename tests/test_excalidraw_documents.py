@@ -123,16 +123,39 @@ class DocumentTests(unittest.TestCase):
         service.draw_architecture("box: API, box: DB")
         document = json.loads(service.export_scene())
         connector = next(el for el in document["elements"] if el["type"] == "arrow")
+        self.assertEqual(connector["startBinding"]["mode"], "orbit")
+        self.assertEqual(connector["endBinding"]["mode"], "orbit")
+        self.assertEqual(connector["startBinding"]["fixedPoint"], [1.0, 0.5])
+        self.assertEqual(connector["endBinding"]["fixedPoint"], [0.0, 0.5])
         for field in ("startBinding", "endBinding"):
             binding = connector[field]
             self.assertEqual((binding["focus"], binding["gap"]), (0, 0))
-            self.assertEqual(binding["fixedPoint"], [0.5, 0.5])
+            self.assertEqual(binding["mode"], "orbit")
+            self.assertNotEqual(binding["fixedPoint"], [0.5, 0.5])
             target = next(
                 el for el in document["elements"] if el["id"] == binding["elementId"]
             )
             self.assertIn(
                 {"id": connector["id"], "type": "arrow"}, target["boundElements"]
             )
+
+    def test_elbowed_and_rerouted_bindings_use_perimeter_orbit_points(self):
+        service = SceneService()
+        s1 = service.add_shape("rectangle", 100, 100, 180, 90, label="Client")
+        s2 = service.add_shape("rectangle", 420, 220, 180, 90, label="Gateway")
+        conn = service.connect(
+            s1["rectangle_id"], s2["rectangle_id"], elbowed=True, routing_mode="orthogonal"
+        )
+        arr = service.state.get(conn["arrow_id"])
+        for side in ("startBinding", "endBinding"):
+            self.assertEqual(arr[side]["mode"], "orbit")
+            self.assertNotEqual(arr[side]["fixedPoint"], [0.5, 0.5])
+            self.assertTrue(all(0.0 <= c <= 1.0 for c in arr[side]["fixedPoint"]))
+
+        service.move(s2["rectangle_id"], 100, 320)
+        moved_arr = service.state.get(conn["arrow_id"])
+        self.assertEqual(moved_arr["startBinding"]["fixedPoint"], [0.5, 1.0])
+        self.assertEqual(moved_arr["endBinding"]["fixedPoint"], [0.5, 0.0])
 
     def test_image_assets_unknown_elements_and_metadata_survive(self):
         document = new_document(
